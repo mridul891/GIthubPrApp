@@ -2,6 +2,7 @@ import { app } from "./app.js";
 import { env } from "./config/env.js";
 import { connectRedis, closeRedis } from "./config/redis.js";
 import { db } from "./prisma/db.js";
+import { closeReviewQueue, connectReviewQueue } from "./queue/review.queue.js";
 import { logger } from "./utils/logger.js";
 
 let server: ReturnType<typeof app.listen> | undefined;
@@ -22,6 +23,8 @@ async function shutdown(signal: string): Promise<void> {
 
       try {
         await db.close();
+        await closeReviewQueue();
+        logger.info("Review queue closed.");
         await closeRedis();
         logger.info("Database connection closed.");
       } catch (dbError) {
@@ -34,6 +37,8 @@ async function shutdown(signal: string): Promise<void> {
   } else {
     try {
       await db.close();
+      await closeReviewQueue();
+      logger.info("Review queue closed.");
       await closeRedis();
     } catch (error) {
       logger.error({ err: error }, "Error closing database connection");
@@ -50,6 +55,9 @@ async function startServer(): Promise<void> {
     logger.info("Database connected successfully.");
     await connectRedis(); // Ensure Redis is connected before starting the server.
 
+    await connectReviewQueue();
+
+    logger.info("Review queue connected.");
     server = app.listen(env.PORT, () => {
       logger.info(`PR Sentinel API running on port ${env.PORT}`);
     });
