@@ -1,0 +1,155 @@
+// use prisma-8
+model GitHubInstallation {
+  id                   Uuid               @id @onCreate(uuid(7))
+  githubInstallationId BigInt             @unique
+  accountLogin         String
+  accountType          String
+  suspendedAt          DateTime?
+  uninstalledAt        DateTime?
+
+  repositories         Repository[]
+
+  createdAt            DateTime           @default(now())
+  updatedAt            temporal.UpdatedAt
+
+  @@map("github_installations")
+}
+
+model Repository {
+  id                 Uuid               @id @onCreate(uuid(7))
+  githubRepositoryId BigInt             @unique
+  installationId     Uuid
+
+  ownerLogin         String
+  name               String
+  fullName           String
+  defaultBranch      String
+  isPrivate          Boolean            @default(false)
+  isActive           Boolean            @default(true)
+
+  installation       GitHubInstallation @relation(fields: [installationId], references: [id], onDelete: Restrict)
+  pullRequests       PullRequest[]
+
+  createdAt          DateTime           @default(now())
+  updatedAt          temporal.UpdatedAt
+
+  @@index([installationId])
+  @@map("repositories")
+}
+
+model PullRequest {
+  id                  Uuid               @id @onCreate(uuid(7))
+  githubPullRequestId BigInt             @unique
+  repositoryId        Uuid
+  number              Int
+
+  title               String
+  state               String
+  authorLogin         String
+  headSha             String
+  baseBranch          String
+  headBranch          String
+  htmlUrl             String
+
+  repository          Repository         @relation(fields: [repositoryId], references: [id], onDelete: Restrict)
+  reviews             Review[]
+
+  mergedAt            DateTime?
+  closedAt            DateTime?
+  createdAt           DateTime           @default(now())
+  updatedAt           temporal.UpdatedAt
+
+  @@unique([repositoryId, number])
+  @@map("pull_requests")
+}
+
+model WebhookEvent {
+  id           Uuid               @id @onCreate(uuid(7))
+  deliveryId   String             @unique
+  eventName    String
+  action       String?
+  status       String             @default("received")
+
+  payload      Json
+
+  attemptCount Int                @default(0)
+  receivedAt   DateTime           @default(now())
+  processedAt  DateTime?
+  lastError    String?
+  updatedAt    temporal.UpdatedAt
+
+  @@index([status, receivedAt])
+  @@map("webhook_events")
+}
+
+model Review {
+  id               Uuid               @id @onCreate(uuid(7))
+  pullRequestId    Uuid
+  headSha          String
+
+  status           String             @default("queued")
+  provider         String             @default("openai")
+  model            String
+
+  promptTokens     Int                @default(0)
+  completionTokens Int                @default(0)
+
+  startedAt        DateTime?
+  completedAt      DateTime?
+  failureReason    String?
+
+  pullRequest      PullRequest        @relation(fields: [pullRequestId], references: [id], onDelete: Restrict)
+  findings         ReviewFinding[]
+
+  createdAt        DateTime           @default(now())
+  updatedAt        temporal.UpdatedAt
+
+  @@unique([pullRequestId, headSha])
+  @@index([status, createdAt])
+  @@map("reviews")
+}
+
+model ReviewFinding {
+  id           Uuid            @id @onCreate(uuid(7))
+  reviewId     Uuid
+
+  fingerprint  String
+  category     String
+  severity     String
+  title        String
+  description  String
+
+  filePath     String?
+  startLine    Int?
+  endLine      Int?
+  suggestedFix String?
+
+  review       Review          @relation(fields: [reviewId], references: [id], onDelete: Restrict)
+  comments     ReviewComment[]
+
+  createdAt    DateTime        @default(now())
+
+  @@unique([reviewId, fingerprint])
+  @@index([reviewId, severity])
+  @@map("review_findings")
+}
+
+model ReviewComment {
+  id              Uuid               @id @onCreate(uuid(7))
+  findingId       Uuid               @unique
+
+  githubCommentId BigInt?
+  status          String             @default("pending")
+
+  publishedAt     DateTime?
+  attemptCount    Int                @default(0)
+  lastError       String?
+
+  finding         ReviewFinding      @relation(fields: [findingId], references: [id], onDelete: Restrict)
+
+  createdAt       DateTime           @default(now())
+  updatedAt       temporal.UpdatedAt
+
+  @@index([status, createdAt])
+  @@map("review_comments")
+}
